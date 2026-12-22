@@ -3,15 +3,20 @@ import {parseErddapGridJson} from '../lib/satelliteGrid';
 import type {SatelliteBundle, SatelliteGrid} from '../types/ocean';
 
 export const DEFAULT_SST_DATASET = 'jplMURSST41';
-// NOTE: NOAA periodically flags its near-real-time chlorophyll dataset
-// (nesdisVHNnoaaSNPPnoaa20NRTchlaGapfilledDaily) as temporarily unavailable while new data
-// loads, which ERDDAP reports as a plain HTTP 404 "Currently unknown datasetID" rather than a
-// query error, so no retry variant can work around it. This "chla" (non-NRT, "science
-// quality") sibling dataset on the same server has the same dimensions/variable and has been
-// reliably available; if it ever reports the same 404, check coastwatch.pfeg.noaa.gov's own
-// dataset list for the current chlorophyll dataset ID and update VITE_ERDDAP_CHL_DATASET
-// (or this default) rather than assuming the proxy or query shape is at fault again.
+// NOTE: NOAA periodically flags ONE of its two equivalent VIIRS chlorophyll datasets as
+// temporarily unavailable while new data loads — this has been observed on both the "science
+// quality" and the near-real-time (NRT) sibling, at different times — and ERDDAP reports this
+// as a plain HTTP 404 "Currently unknown datasetID" rather than a query error, so no axis/shape
+// retry variant can work around it. Both share the same variable/dimensions, so
+// fetchSatelliteChlorophyll below tries each dataset ID in turn (not just each axis variant)
+// before giving up. "Science quality" is listed first because it has been reliably available
+// for longer stretches; if BOTH ever 404 at once, check coastwatch.pfeg.noaa.gov's own dataset
+// list for a replacement chlorophyll dataset ID and set VITE_ERDDAP_CHL_DATASET.
 export const DEFAULT_CHL_DATASET = 'nesdisVHNnoaaSNPPnoaa20chlaGapfilledDaily';
+export const FALLBACK_CHL_DATASETS = [
+  'nesdisVHNnoaaSNPPnoaa20chlaGapfilledDaily',
+  'nesdisVHNnoaaSNPPnoaa20NRTchlaGapfilledDaily',
+];
 
 interface EnvLike {
   DEV?: boolean;
@@ -89,7 +94,7 @@ export function isLikelyCorsError(error: unknown): boolean {
   return error.name === 'TypeError' && (msg.includes('failed to fetch') || msg.includes('networkerror') || msg.includes('load failed'));
 }
 
-async function fetchJsonWithTimeout(url: string, timeoutMs = 15000): Promise<unknown> {
+async function fetchJsonWithTimeout(url: string, timeoutMs = 20000): Promise<unknown> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -119,17 +124,33 @@ const CHL_URL_VARIANTS: Array<[withAltitude: boolean, descendingLat: boolean]> =
   [false, false],
 ];
 
+// Global 9km VIIRS griddap requests take noticeably longer than the SST request above
+// (observed: well past 15s through a Cloudflare Worker proxy, occasionally returning a
+// Cloudflare "522 connection timed out" rather than a normal ERDDAP error), so chlorophyll
+// gets its own, longer timeout.
+const CHL_FETCH_TIMEOUT_MS = 45000;
+
 async function fetchSatelliteChlorophyll(baseUrl: string, datasetId: string): Promise<SatelliteGrid> {
+  // Try the configured dataset first, then fall back to the other known-equivalent dataset ID
+  // (see FALLBACK_CHL_DATASETS above) in case NOAA has temporarily flagged the first one as
+  // "Currently unknown" — this has happened to either dataset, not just one of them.
+  const candidateIds = [datasetId, ...FALLBACK_CHL_DATASETS.filter((id) => id !== datasetId)];
+
   let lastErr: unknown = null;
-  for (const [withAltitude, descendingLat] of CHL_URL_VARIANTS) {
-    try {
-      const payload = await fetchJsonWithTimeout(buildChlorophyllUrl(baseUrl, datasetId, withAltitude, descendingLat));
-      return parseErddapGridJson(payload, 'chlorophyll', datasetId, ['chlor_a', 'chlorophyll'], 'mg/m³');
-    } catch (err) {
-      lastErr = err;
-      // Only an ERDDAP query-shape error (400/404) justifies trying the next variant;
-      // a network/CORS/timeout error would fail identically for every variant.
-      if (!(err instanceof Error && /HTTP 40[04]/.test(err.message))) throw err;
+  for (const candidateId of candidateIds) {
+    for (const [withAltitude, descendingLat] of CHL_URL_VARIANTS) {
+      try {
+        const payload = await fetchJsonWithTimeout(
+          buildChlorophyllUrl(baseUrl, candidateId, withAltitude, descendingLat),
+          CHL_FETCH_TIMEOUT_MS,
+        );
+        return parseErddapGridJson(payload, 'chlorophyll', candidateId, ['chlor_a', 'chlorophyll'], 'mg/m³');
+      } catch (err) {
+        lastErr = err;
+        // Only an ERDDAP query-shape/unknown-dataset error (400/404) justifies trying the next
+        // variant or dataset; a network/CORS/timeout error would fail identically for all of them.
+        if (!(err instanceof Error && /HTTP 40[04]/.test(err.message))) throw err;
+      }
     }
   }
   throw lastErr;

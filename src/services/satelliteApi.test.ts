@@ -123,6 +123,50 @@ test('fetchSatelliteBundle retries chlorophyll across altitude/latitude-order va
   }
 });
 
+test('fetchSatelliteBundle falls back to the NRT chlorophyll dataset when the science-quality one is "Currently unknown"', async () => {
+  const goodTable = {
+    table: {
+      columnNames: ['time', 'latitude', 'longitude', 'chlor_a'],
+      rows: [
+        ['2026-12-20T09:00:00Z', 10, 108, 0.3],
+        ['2026-12-20T09:00:00Z', 10.05, 108.05, 0.3],
+      ],
+    },
+  };
+  const sstTable = {
+    table: {
+      columnNames: ['time', 'latitude', 'longitude', 'analysed_sst'],
+      rows: [
+        ['2026-12-20T09:00:00Z', 10, 108, 28.1],
+        ['2026-12-20T09:00:00Z', 10.05, 108.05, 28.1],
+      ],
+    },
+  };
+
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes('jplMURSST41')) return new Response(JSON.stringify(sstTable), {status: 200});
+    // The configured (first) dataset ID is "Currently unknown" for every axis variant; the
+    // fallback dataset ID (the other known chlorophyll product) succeeds on its first try.
+    if (url.includes('nesdisVHNnoaaSNPPnoaa20chlaGapfilledDaily') && !url.includes('NRT')) {
+      return new Response('{"error": {"code": 404, "message": "Not Found: Currently unknown datasetID"}}', {
+        status: 404,
+      });
+    }
+    return new Response(JSON.stringify(goodTable), {status: 200});
+  }) as typeof fetch;
+
+  try {
+    const bundle = await fetchSatelliteBundle({DEV: true}); // default chlDataset = science-quality
+    assert.equal(bundle.status, 'ready');
+    assert.ok(bundle.chlorophyll);
+    assert.equal(bundle.chlorophyll?.datasetId, 'nesdisVHNnoaaSNPPnoaa20NRTchlaGapfilledDaily');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('isLikelyCorsError detects browser fetch TypeErrors', () => {
   assert.equal(isLikelyCorsError(new TypeError('Failed to fetch')), true);
   assert.equal(isLikelyCorsError(new Error('HTTP 500')), false);
