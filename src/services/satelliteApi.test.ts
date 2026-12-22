@@ -13,7 +13,7 @@ test('resolveErddapConfig works with zero configuration: dev uses the same-origi
   assert.equal(dev.configured, true);
   assert.equal(dev.baseUrl, '/erddap');
   assert.equal(dev.sstDataset, 'jplMURSST41');
-  assert.equal(dev.chlDataset, 'nesdisVHNnoaaSNPPnoaa20NRTchlaGapfilledDaily');
+  assert.equal(dev.chlDataset, 'nesdisVHNnoaaSNPPnoaa20chlaGapfilledDaily');
 
   const prod = resolveErddapConfig({DEV: false});
   assert.equal(prod.configured, true);
@@ -67,7 +67,7 @@ test('fetchSatelliteBundle calls ERDDAP even with zero configuration (no env var
 test('buildSstUrl and buildChlorophyllUrl include griddap json paths', () => {
   const sstUrl = buildSstUrl('/erddap', 'jplMURSST41');
   assert.ok(sstUrl.startsWith('/erddap/griddap/jplMURSST41.json?'));
-  const chlUrl = buildChlorophyllUrl('/erddap', 'nesdisVHNnoaaSNPPnoaa20NRTchlaGapfilledDaily');
+  const chlUrl = buildChlorophyllUrl('/erddap', 'nesdisVHNnoaaSNPPnoaa20chlaGapfilledDaily');
   assert.ok(chlUrl.includes('chlor_a'));
   assert.ok(chlUrl.includes('(0.0)'));
 });
