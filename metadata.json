@@ -1,0 +1,6 @@
+{
+  "name": "Bản đồ Ngư trường Tiềm năng Việt Nam",
+  "description": "Bản đồ khám phá vùng ngư trường tiềm năng (PFZ) ngoài khơi Nam Trung Bộ (Bình Thuận – Ninh Thuận – Khánh Hòa) từ nguồn dữ liệu dự báo hải dương miễn phí Open-Meteo Marine và dữ liệu sinh học đại dương OBIS.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

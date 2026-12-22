@@ -1,0 +1,17 @@
+{
+  "name": "Bản đồ Ngư trường Tiềm năng Việt Nam",
+  "short_name": "Ngư trường",
+  "description": "Khám phá vùng ngư trường tiềm năng (PFZ) ngoài khơi Nam Trung Bộ – Vũng Tàu từ Open-Meteo Marine, NOAA ERDDAP và OBIS.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#0c4a6e",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

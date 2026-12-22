@@ -1,0 +1,163 @@
+@import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+
+@theme {
+  --font-sans: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: #f8fafc;
+    color: #0f172a;
+  }
+}
+
+.leaflet-container {
+  font-family: var(--font-sans);
+  background-color: #dbeafe;
+}
+
+.leaflet-control-attribution {
+  font-size: 10px !important;
+  background: rgba(255, 255, 255, 0.85) !important;
+}
+
+.pfz-port-label {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  color: #0f172a;
+  font-size: 11px;
+  font-weight: 600;
+  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.95), 0 -1px 2px rgba(255, 255, 255, 0.95), 1px 0 2px rgba(255, 255, 255, 0.95), -1px 0 2px rgba(255, 255, 255, 0.95);
+  white-space: nowrap;
+  pointer-events: none !important;
+  user-select: none;
+}
+
+.pfz-port-label::before {
+  display: none;
+}
+
+.pfz-ref-icon {
+  background: transparent;
+  border: 0;
+  pointer-events: none !important;
+}
+
+.pfz-ref-label {
+  display: inline-block;
+  transform: translate(-50%, -50%);
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+  text-shadow: 0 1px 3px rgba(255, 255, 255, 0.92), 0 -1px 3px rgba(255, 255, 255, 0.92), 1px 0 3px rgba(255, 255, 255, 0.92), -1px 0 3px rgba(255, 255, 255, 0.92);
+}
+
+.pfz-ref-country {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  color: rgba(30, 41, 59, 0.72);
+  text-transform: uppercase;
+}
+
+.pfz-ref-sea {
+  font-size: 15px;
+  font-weight: 500;
+  font-style: italic;
+  letter-spacing: 0.12em;
+  color: rgba(12, 74, 110, 0.72);
+}
+
+.pfz-ref-archipelago {
+  font-size: 12px;
+  font-weight: 600;
+  color: rgba(12, 74, 110, 0.78);
+  text-align: center;
+}
+
+.pfz-ref-island {
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(15, 23, 42, 0.8);
+}
+
+.pfz-tooltip .leaflet-tooltip {
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12);
+}
+
+.pfz-current-icon {
+  background: transparent;
+  border: 0;
+}
+
+.pfz-front-badge-icon,
+.pfz-hazard-icon {
+  background: transparent;
+  border: 0;
+}
+
+.pfz-front-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 9999px;
+  background-color: #a21caf;
+  border: 1.5px solid #ffffff;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.4);
+  cursor: pointer;
+}
+
+.pfz-hazard-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  border: 2px solid #ffffff;
+  color: #ffffff;
+  font-family: var(--font-sans);
+  font-weight: 800;
+  line-height: 1;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.45);
+  cursor: pointer;
+}
+
+.pfz-hazard-danger {
+  width: 21px;
+  height: 21px;
+  background-color: #dc2626;
+  font-size: 13px;
+}
+
+.pfz-hazard-caution {
+  width: 17px;
+  height: 17px;
+  background-color: #d97706;
+  font-size: 11px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

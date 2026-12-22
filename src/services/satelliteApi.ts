@@ -1,0 +1,170 @@
+import {STUDY_BOUNDS} from '../lib/regions';
+import {parseErddapGridJson} from '../lib/satelliteGrid';
+import type {SatelliteBundle, SatelliteGrid} from '../types/ocean';
+
+export const DEFAULT_SST_DATASET = 'jplMURSST41';
+export const DEFAULT_CHL_DATASET = 'nesdisVHNnoaaSNPPnoaa20NRTchlaGapfilledDaily';
+
+interface EnvLike {
+  DEV?: boolean;
+  VITE_ERDDAP_BASE?: string;
+  VITE_ERDDAP_SST_DATASET?: string;
+  VITE_ERDDAP_CHL_DATASET?: string;
+}
+
+function readEnv(): EnvLike {
+  if (typeof import.meta !== 'undefined' && (import.meta as {env?: EnvLike}).env) {
+    return (import.meta as {env: EnvLike}).env;
+  }
+  return {};
+}
+
+export interface ErddapConfig {
+  baseUrl: string;
+  sstDataset: string;
+  chlDataset: string;
+  configured: boolean;
+}
+
+export function resolveErddapConfig(env: EnvLike = readEnv()): ErddapConfig {
+  const baseUrl = (env.VITE_ERDDAP_BASE ?? '').trim().replace(/\/+$/, '');
+  const sstDataset = (env.VITE_ERDDAP_SST_DATASET ?? '').trim();
+  const chlDataset = (env.VITE_ERDDAP_CHL_DATASET ?? '').trim();
+  const configured = Boolean(baseUrl && sstDataset && chlDataset);
+
+  return {
+    baseUrl,
+    sstDataset,
+    chlDataset,
+    configured,
+  };
+}
+
+export function buildSstUrl(baseUrl: string, datasetId: string): string {
+  const minLat = (STUDY_BOUNDS.minLat - 0.25).toFixed(2);
+  const maxLat = (STUDY_BOUNDS.maxLat + 0.25).toFixed(2);
+  const minLon = (STUDY_BOUNDS.minLon - 0.25).toFixed(2);
+  const maxLon = (STUDY_BOUNDS.maxLon + 0.25).toFixed(2);
+  // jplMURSST41 native grid is 0.01°, stride 5 samples every 0.05° (~5.5 km) as documented in README
+  const query = `analysed_sst[(last)][(${minLat}):5:(${maxLat})][(${minLon}):5:(${maxLon})]`;
+  return `${baseUrl}/griddap/${datasetId}.json?${encodeURI(query)}`;
+}
+
+export function buildChlorophyllUrl(baseUrl: string, datasetId: string, withAltitude = true): string {
+  const minLat = (STUDY_BOUNDS.minLat - 0.25).toFixed(2);
+  const maxLat = (STUDY_BOUNDS.maxLat + 0.25).toFixed(2);
+  const minLon = (STUDY_BOUNDS.minLon - 0.25).toFixed(2);
+  const maxLon = (STUDY_BOUNDS.maxLon + 0.25).toFixed(2);
+  const altPart = withAltitude ? '[(0.0)]' : '';
+  // VIIRS gapfilled daily ~4km; stride 2 gives ~9km resolution
+  const query = `chlor_a[(last)]${altPart}[(${minLat}):2:(${maxLat})][(${minLon}):2:(${maxLon})]`;
+  return `${baseUrl}/griddap/${datasetId}.json?${encodeURI(query)}`;
+}
+
+export function isLikelyCorsError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const msg = error.message.toLowerCase();
+  return error.name === 'TypeError' && (msg.includes('failed to fetch') || msg.includes('networkerror') || msg.includes('load failed'));
+}
+
+async function fetchJsonWithTimeout(url: string, timeoutMs = 15000): Promise<unknown> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {signal: controller.signal});
+    if (!res.ok) {
+      throw new Error(`ERDDAP HTTP ${res.status}`);
+    }
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchSatelliteSst(baseUrl: string, datasetId: string): Promise<SatelliteGrid> {
+  const payload = await fetchJsonWithTimeout(buildSstUrl(baseUrl, datasetId));
+  return parseErddapGridJson(payload, 'sst', datasetId, ['analysed_sst', 'sst'], '°C');
+}
+
+async function fetchSatelliteChlorophyll(baseUrl: string, datasetId: string): Promise<SatelliteGrid> {
+  try {
+    const payload = await fetchJsonWithTimeout(buildChlorophyllUrl(baseUrl, datasetId, true));
+    return parseErddapGridJson(payload, 'chlorophyll', datasetId, ['chlor_a', 'chlorophyll'], 'mg/m³');
+  } catch (err) {
+    // Some ERDDAP datasets omit the altitude dimension; retry once without it on HTTP 400/404
+    if (err instanceof Error && /HTTP 40[04]/.test(err.message)) {
+      const payload = await fetchJsonWithTimeout(buildChlorophyllUrl(baseUrl, datasetId, false));
+      return parseErddapGridJson(payload, 'chlorophyll', datasetId, ['chlor_a', 'chlorophyll'], 'mg/m³');
+    }
+    throw err;
+  }
+}
+
+export async function fetchSatelliteBundle(env: EnvLike = readEnv()): Promise<SatelliteBundle> {
+  const cfg = resolveErddapConfig(env);
+  const fetchedAt = new Date().toISOString();
+
+  // Skip ERDDAP silently when any of the 3 required env vars is missing or empty
+  if (!cfg.configured) {
+    return {
+      sst: null,
+      chlorophyll: null,
+      fetchedAt,
+      status: 'unconfigured',
+      errorMessage:
+        'Chưa cấu hình đầy đủ biến môi trường ERDDAP — đang dùng dữ liệu dự báo mô hình Open-Meteo Marine.',
+      isCorsBlocked: false,
+    };
+  }
+
+  const [sstRes, chlRes] = await Promise.allSettled([
+    fetchSatelliteSst(cfg.baseUrl, cfg.sstDataset),
+    fetchSatelliteChlorophyll(cfg.baseUrl, cfg.chlDataset),
+  ]);
+
+  const sst = sstRes.status === 'fulfilled' ? sstRes.value : null;
+  const chlorophyll = chlRes.status === 'fulfilled' ? chlRes.value : null;
+
+  if (sst && chlorophyll) {
+    return {
+      sst,
+      chlorophyll,
+      fetchedAt,
+      status: 'ready',
+      errorMessage: null,
+      isCorsBlocked: false,
+    };
+  }
+
+  const firstError =
+    sstRes.status === 'rejected'
+      ? sstRes.reason
+      : chlRes.status === 'rejected'
+        ? chlRes.reason
+        : null;
+  const cors = isLikelyCorsError(firstError);
+
+  if (sst || chlorophyll) {
+    return {
+      sst,
+      chlorophyll,
+      fetchedAt,
+      status: 'partial',
+      errorMessage: cors
+        ? 'Một lớp vệ tinh bị trình duyệt chặn truy cập chéo nguồn (CORS).'
+        : `Chỉ tải được ${sst ? 'SST vệ tinh' : 'Chlorophyll-a vệ tinh'}; lớp còn lại tạm dùng mô hình.`,
+      isCorsBlocked: cors,
+    };
+  }
+
+  return {
+    sst: null,
+    chlorophyll: null,
+    fetchedAt,
+    status: 'error',
+    errorMessage: cors
+      ? 'Trình duyệt chặn truy cập chéo nguồn (CORS) tới NOAA ERDDAP — đang dùng dữ liệu mô hình.'
+      : 'Chưa thể kết nối NOAA CoastWatch ERDDAP — ứng dụng tự động dùng dữ liệu mô hình Open-Meteo.',
+    isCorsBlocked: cors,
+  };
+}
