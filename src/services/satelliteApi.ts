@@ -54,14 +54,24 @@ export function buildSstUrl(baseUrl: string, datasetId: string): string {
   return `${baseUrl}/griddap/${datasetId}.json?${encodeURI(query)}`;
 }
 
-export function buildChlorophyllUrl(baseUrl: string, datasetId: string, withAltitude = true): string {
+export function buildChlorophyllUrl(
+  baseUrl: string,
+  datasetId: string,
+  withAltitude = true,
+  descendingLat = true,
+): string {
   const minLat = (STUDY_BOUNDS.minLat - 0.25).toFixed(2);
   const maxLat = (STUDY_BOUNDS.maxLat + 0.25).toFixed(2);
   const minLon = (STUDY_BOUNDS.minLon - 0.25).toFixed(2);
   const maxLon = (STUDY_BOUNDS.maxLon + 0.25).toFixed(2);
   const altPart = withAltitude ? '[(0.0)]' : '';
+  // ERDDAP requires a constraint's start/stop to follow the axis's own stored direction.
+  // NOAA's VIIRS gap-filled chlorophyll dataset stores latitude north-to-south (descending),
+  // unlike most SST grids, so the default constraint here must list maxLat before minLat or
+  // ERDDAP rejects the request with an HTTP 400 "Query error" on the latitude axis.
+  const latPart = descendingLat ? `[(${maxLat}):2:(${minLat})]` : `[(${minLat}):2:(${maxLat})]`;
   // VIIRS gapfilled daily ~4km; stride 2 gives ~9km resolution
-  const query = `chlor_a[(last)]${altPart}[(${minLat}):2:(${maxLat})][(${minLon}):2:(${maxLon})]`;
+  const query = `chlor_a[(last)]${altPart}${latPart}[(${minLon}):2:(${maxLon})]`;
   return `${baseUrl}/griddap/${datasetId}.json?${encodeURI(query)}`;
 }
 
@@ -90,18 +100,31 @@ async function fetchSatelliteSst(baseUrl: string, datasetId: string): Promise<Sa
   return parseErddapGridJson(payload, 'sst', datasetId, ['analysed_sst', 'sst'], '°C');
 }
 
+// Tried in order until one succeeds: altitude dimension present/absent, latitude axis
+// descending/ascending. The first combination matches NOAA's current VIIRS gap-filled
+// dataset; the others are kept as fallbacks in case a swapped-in replacement dataset
+// (VITE_ERDDAP_CHL_DATASET) is shaped differently.
+const CHL_URL_VARIANTS: Array<[withAltitude: boolean, descendingLat: boolean]> = [
+  [true, true],
+  [true, false],
+  [false, true],
+  [false, false],
+];
+
 async function fetchSatelliteChlorophyll(baseUrl: string, datasetId: string): Promise<SatelliteGrid> {
-  try {
-    const payload = await fetchJsonWithTimeout(buildChlorophyllUrl(baseUrl, datasetId, true));
-    return parseErddapGridJson(payload, 'chlorophyll', datasetId, ['chlor_a', 'chlorophyll'], 'mg/m³');
-  } catch (err) {
-    // Some ERDDAP datasets omit the altitude dimension; retry once without it on HTTP 400/404
-    if (err instanceof Error && /HTTP 40[04]/.test(err.message)) {
-      const payload = await fetchJsonWithTimeout(buildChlorophyllUrl(baseUrl, datasetId, false));
+  let lastErr: unknown = null;
+  for (const [withAltitude, descendingLat] of CHL_URL_VARIANTS) {
+    try {
+      const payload = await fetchJsonWithTimeout(buildChlorophyllUrl(baseUrl, datasetId, withAltitude, descendingLat));
       return parseErddapGridJson(payload, 'chlorophyll', datasetId, ['chlor_a', 'chlorophyll'], 'mg/m³');
+    } catch (err) {
+      lastErr = err;
+      // Only an ERDDAP query-shape error (400/404) justifies trying the next variant;
+      // a network/CORS/timeout error would fail identically for every variant.
+      if (!(err instanceof Error && /HTTP 40[04]/.test(err.message))) throw err;
     }
-    throw err;
   }
+  throw lastErr;
 }
 
 export async function fetchSatelliteBundle(env: EnvLike = readEnv()): Promise<SatelliteBundle> {
