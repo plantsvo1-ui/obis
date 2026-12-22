@@ -3,7 +3,15 @@ import {parseErddapGridJson} from '../lib/satelliteGrid';
 import type {SatelliteBundle, SatelliteGrid} from '../types/ocean';
 
 export const DEFAULT_SST_DATASET = 'jplMURSST41';
-export const DEFAULT_CHL_DATASET = 'nesdisVHNnoaaSNPPnoaa20NRTchlaGapfilledDaily';
+// NOTE: NOAA periodically flags its near-real-time chlorophyll dataset
+// (nesdisVHNnoaaSNPPnoaa20NRTchlaGapfilledDaily) as temporarily unavailable while new data
+// loads, which ERDDAP reports as a plain HTTP 404 "Currently unknown datasetID" rather than a
+// query error, so no retry variant can work around it. This "chla" (non-NRT, "science
+// quality") sibling dataset on the same server has the same dimensions/variable and has been
+// reliably available; if it ever reports the same 404, check coastwatch.pfeg.noaa.gov's own
+// dataset list for the current chlorophyll dataset ID and update VITE_ERDDAP_CHL_DATASET
+// (or this default) rather than assuming the proxy or query shape is at fault again.
+export const DEFAULT_CHL_DATASET = 'nesdisVHNnoaaSNPPnoaa20chlaGapfilledDaily';
 
 interface EnvLike {
   DEV?: boolean;
