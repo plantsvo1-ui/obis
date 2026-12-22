@@ -27,9 +27,13 @@ export interface ErddapConfig {
 }
 
 export function resolveErddapConfig(env: EnvLike = readEnv()): ErddapConfig {
-  const baseUrl = (env.VITE_ERDDAP_BASE ?? '').trim().replace(/\/+$/, '');
-  const sstDataset = (env.VITE_ERDDAP_SST_DATASET ?? '').trim();
-  const chlDataset = (env.VITE_ERDDAP_CHL_DATASET ?? '').trim();
+  // VITE_ERDDAP_BASE is optional: without it, fall back to the same-origin "/erddap" proxy in
+  // dev/preview (see vite.config.ts), or NOAA's public ERDDAP directly in a production build.
+  // This is what lets satellite data work out of the box with zero configuration.
+  const override = (env.VITE_ERDDAP_BASE ?? '').trim().replace(/\/+$/, '');
+  const baseUrl = override || (env.DEV === true ? '/erddap' : 'https://coastwatch.pfeg.noaa.gov/erddap');
+  const sstDataset = (env.VITE_ERDDAP_SST_DATASET ?? '').trim() || DEFAULT_SST_DATASET;
+  const chlDataset = (env.VITE_ERDDAP_CHL_DATASET ?? '').trim() || DEFAULT_CHL_DATASET;
   const configured = Boolean(baseUrl && sstDataset && chlDataset);
 
   return {
