@@ -67,9 +67,60 @@ test('fetchSatelliteBundle calls ERDDAP even with zero configuration (no env var
 test('buildSstUrl and buildChlorophyllUrl include griddap json paths', () => {
   const sstUrl = buildSstUrl('/erddap', 'jplMURSST41');
   assert.ok(sstUrl.startsWith('/erddap/griddap/jplMURSST41.json?'));
-  const chlUrl = buildChlorophyllUrl('/erddap', 'nesdisVHNnoaaSNPPnoaa20NRTchlaGapfilledDaily', true);
+  const chlUrl = buildChlorophyllUrl('/erddap', 'nesdisVHNnoaaSNPPnoaa20NRTchlaGapfilledDaily');
   assert.ok(chlUrl.includes('chlor_a'));
   assert.ok(chlUrl.includes('(0.0)'));
+});
+
+test('buildChlorophyllUrl defaults to a descending latitude constraint (maxLat before minLat)', () => {
+  const url = decodeURIComponent(buildChlorophyllUrl('/erddap', 'x'));
+  const maxLatIdx = url.indexOf('(12.75)'); // STUDY_BOUNDS.maxLat + 0.25
+  const minLatIdx = url.indexOf('(9.25)'); // STUDY_BOUNDS.minLat - 0.25
+  assert.ok(maxLatIdx > -1 && minLatIdx > -1 && maxLatIdx < minLatIdx);
+
+  const ascending = decodeURIComponent(buildChlorophyllUrl('/erddap', 'x', true, false));
+  assert.ok(ascending.indexOf('(9.25)') < ascending.indexOf('(12.75)'));
+});
+
+test('fetchSatelliteBundle retries chlorophyll across altitude/latitude-order variants and succeeds once the shape matches', async () => {
+  const goodTable = {
+    table: {
+      columnNames: ['time', 'latitude', 'longitude', 'chlor_a'],
+      rows: [
+        ['2026-12-20T09:00:00Z', 10, 108, 0.3],
+        ['2026-12-20T09:00:00Z', 10.05, 108.05, 0.3],
+      ],
+    },
+  };
+  const sstTable = {
+    table: {
+      columnNames: ['time', 'latitude', 'longitude', 'analysed_sst'],
+      rows: [
+        ['2026-12-20T09:00:00Z', 10, 108, 28.1],
+        ['2026-12-20T09:00:00Z', 10.05, 108.05, 28.1],
+      ],
+    },
+  };
+
+  const originalFetch = globalThis.fetch;
+  let chlAttempts = 0;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes('jplMURSST41')) return new Response(JSON.stringify(sstTable), {status: 200});
+    chlAttempts++;
+    // Simulate: the dataset only accepts the 3rd variant tried (no altitude, descending lat)
+    if (chlAttempts < 3) return new Response('Query error: axis order', {status: 400});
+    return new Response(JSON.stringify(goodTable), {status: 200});
+  }) as typeof fetch;
+
+  try {
+    const bundle = await fetchSatelliteBundle({DEV: true});
+    assert.equal(bundle.status, 'ready');
+    assert.ok(bundle.chlorophyll);
+    assert.equal(chlAttempts, 3);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test('isLikelyCorsError detects browser fetch TypeErrors', () => {
