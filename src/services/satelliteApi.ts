@@ -147,15 +147,23 @@ async function fetchSatelliteChlorophyll(baseUrl: string, datasetId: string): Pr
         return parseErddapGridJson(payload, 'chlorophyll', candidateId, ['chlor_a', 'chlorophyll'], 'mg/m³');
       } catch (err) {
         lastErr = err;
-        // Any ERDDAP-labelled HTTP error justifies trying the next variant or dataset — not just
-        // 400/404 (query-shape/unknown-dataset). In practice NOAA's chlorophyll griddap endpoint
-        // has been observed to time out upstream of Cloudflare, which Cloudflare reports back as
-        // its own HTTP 522 ("connection timed out") rather than an ERDDAP error; since that is
-        // specific to one dataset/moment, not to this app's query shape, the other dataset ID or
-        // axis variant can still succeed and is worth trying. Only a genuine browser-level
-        // network/CORS failure (no HTTP response at all, e.g. a TypeError) is NOT retried here,
-        // since that would fail identically for every remaining variant.
-        if (!(err instanceof Error && /^ERDDAP HTTP \d+$/.test(err.message))) throw err;
+        if (!(err instanceof Error)) throw err;
+        // A genuine browser-level network/CORS failure (no HTTP response at all, e.g. a
+        // TypeError) would fail identically for every remaining variant and dataset: no point
+        // retrying.
+        const statusMatch = /^ERDDAP HTTP (\d+)$/.exec(err.message);
+        if (!statusMatch) throw err;
+
+        const status = Number(statusMatch[1]);
+        if (status === 400 || status === 404) continue; // query-shape/unknown-dataset: try the next axis/altitude variant for this SAME dataset
+
+        // Any other HTTP status — in particular Cloudflare's own 522/520s "connection timed out",
+        // observed in practice when NOAA's chlorophyll griddap endpoint is slow or overloaded —
+        // means this dataset's path itself is currently unreachable, not that the query shape was
+        // wrong. Retrying other axis/altitude variants against the SAME dataset would hit the
+        // exact same broken path and only waste time (each attempt can take up to
+        // CHL_FETCH_TIMEOUT_MS), so skip straight to the next candidate dataset instead.
+        break;
       }
     }
   }

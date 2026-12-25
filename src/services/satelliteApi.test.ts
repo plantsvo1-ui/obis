@@ -188,12 +188,14 @@ test('fetchSatelliteBundle moves on to the NRT dataset when the first one return
   };
 
   const originalFetch = globalThis.fetch;
+  let scienceQualityAttempts = 0;
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     const url = String(input);
     if (url.includes('jplMURSST41')) return new Response(JSON.stringify(sstTable), {status: 200});
     // The configured (science-quality) dataset times out upstream on every axis/altitude variant
     // Cloudflare's proxy tries for it, exactly as observed against the real worker.
     if (url.includes('nesdisVHNnoaaSNPPnoaa20chlaGapfilledDaily')) {
+      scienceQualityAttempts++;
       return new Response('error code: 522', {status: 522});
     }
     // The NRT sibling responds fine.
@@ -205,6 +207,9 @@ test('fetchSatelliteBundle moves on to the NRT dataset when the first one return
     assert.equal(bundle.status, 'ready');
     assert.ok(bundle.chlorophyll);
     assert.equal(bundle.chlorophyll?.datasetId, 'nesdisVHNnoaaSNPPnoaa20NRTchlaGapfilledDaily');
+    // Exactly one attempt against the broken dataset, not one per axis/altitude variant: a 522
+    // means the dataset's path is unreachable, so retrying other shapes against it is pointless.
+    assert.equal(scienceQualityAttempts, 1);
   } finally {
     globalThis.fetch = originalFetch;
   }
