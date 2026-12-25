@@ -13,7 +13,7 @@ test('resolveErddapConfig works with zero configuration: dev uses the same-origi
   assert.equal(dev.configured, true);
   assert.equal(dev.baseUrl, '/erddap');
   assert.equal(dev.sstDataset, 'jplMURSST41');
-  assert.equal(dev.chlDataset, 'nesdisVHNnoaaSNPPnoaa20chlaGapfilledDaily');
+  assert.equal(dev.chlDataset, 'nesdisVHNnoaa20chlaDaily');
 
   const prod = resolveErddapConfig({DEV: false});
   assert.equal(prod.configured, true);
@@ -67,7 +67,7 @@ test('fetchSatelliteBundle calls ERDDAP even with zero configuration (no env var
 test('buildSstUrl and buildChlorophyllUrl include griddap json paths', () => {
   const sstUrl = buildSstUrl('/erddap', 'jplMURSST41');
   assert.ok(sstUrl.startsWith('/erddap/griddap/jplMURSST41.json?'));
-  const chlUrl = buildChlorophyllUrl('/erddap', 'nesdisVHNnoaaSNPPnoaa20chlaGapfilledDaily');
+  const chlUrl = buildChlorophyllUrl('/erddap', 'nesdisVHNnoaa20chlaDaily');
   assert.ok(chlUrl.includes('chlor_a'));
   assert.ok(chlUrl.includes('(0.0)'));
 });
@@ -123,7 +123,7 @@ test('fetchSatelliteBundle retries chlorophyll across altitude/latitude-order va
   }
 });
 
-test('fetchSatelliteBundle falls back to the NRT chlorophyll dataset when the science-quality one is "Currently unknown"', async () => {
+test('fetchSatelliteBundle falls through two failing candidates to the NRT chlorophyll dataset when they are "Currently unknown"', async () => {
   const goodTable = {
     table: {
       columnNames: ['time', 'latitude', 'longitude', 'chlor_a'],
@@ -147,9 +147,9 @@ test('fetchSatelliteBundle falls back to the NRT chlorophyll dataset when the sc
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     const url = String(input);
     if (url.includes('jplMURSST41')) return new Response(JSON.stringify(sstTable), {status: 200});
-    // The configured (first) dataset ID is "Currently unknown" for every axis variant; the
-    // fallback dataset ID (the other known chlorophyll product) succeeds on its first try.
-    if (url.includes('nesdisVHNnoaaSNPPnoaa20chlaGapfilledDaily') && !url.includes('NRT')) {
+    // The two non-NRT candidates (NOAA-20-only, then the merged science-quality dataset) are
+    // both "Currently unknown" for every axis variant; the NRT sibling succeeds on its first try.
+    if (!url.includes('NRT')) {
       return new Response('{"error": {"code": 404, "message": "Not Found: Currently unknown datasetID"}}', {
         status: 404,
       });
@@ -158,7 +158,7 @@ test('fetchSatelliteBundle falls back to the NRT chlorophyll dataset when the sc
   }) as typeof fetch;
 
   try {
-    const bundle = await fetchSatelliteBundle({DEV: true}); // default chlDataset = science-quality
+    const bundle = await fetchSatelliteBundle({DEV: true}); // default chlDataset = nesdisVHNnoaa20chlaDaily
     assert.equal(bundle.status, 'ready');
     assert.ok(bundle.chlorophyll);
     assert.equal(bundle.chlorophyll?.datasetId, 'nesdisVHNnoaaSNPPnoaa20NRTchlaGapfilledDaily');
@@ -167,7 +167,7 @@ test('fetchSatelliteBundle falls back to the NRT chlorophyll dataset when the sc
   }
 });
 
-test('fetchSatelliteBundle moves on to the NRT dataset when the first one returns a Cloudflare 522 (origin timeout), not just 400/404', async () => {
+test('fetchSatelliteBundle moves on to the NRT dataset when earlier candidates return a Cloudflare 522 (origin timeout), not just 400/404', async () => {
   const goodTable = {
     table: {
       columnNames: ['time', 'latitude', 'longitude', 'chlor_a'],
@@ -188,14 +188,15 @@ test('fetchSatelliteBundle moves on to the NRT dataset when the first one return
   };
 
   const originalFetch = globalThis.fetch;
-  let scienceQualityAttempts = 0;
+  let nonNrtAttempts = 0;
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     const url = String(input);
     if (url.includes('jplMURSST41')) return new Response(JSON.stringify(sstTable), {status: 200});
-    // The configured (science-quality) dataset times out upstream on every axis/altitude variant
-    // Cloudflare's proxy tries for it, exactly as observed against the real worker.
-    if (url.includes('nesdisVHNnoaaSNPPnoaa20chlaGapfilledDaily')) {
-      scienceQualityAttempts++;
+    // Both non-NRT candidates (NOAA-20-only, then the merged science-quality dataset) time out
+    // upstream on every axis/altitude variant Cloudflare's proxy tries for them, exactly as
+    // observed against the real worker.
+    if (!url.includes('NRT')) {
+      nonNrtAttempts++;
       return new Response('error code: 522', {status: 522});
     }
     // The NRT sibling responds fine.
@@ -207,9 +208,10 @@ test('fetchSatelliteBundle moves on to the NRT dataset when the first one return
     assert.equal(bundle.status, 'ready');
     assert.ok(bundle.chlorophyll);
     assert.equal(bundle.chlorophyll?.datasetId, 'nesdisVHNnoaaSNPPnoaa20NRTchlaGapfilledDaily');
-    // Exactly one attempt against the broken dataset, not one per axis/altitude variant: a 522
-    // means the dataset's path is unreachable, so retrying other shapes against it is pointless.
-    assert.equal(scienceQualityAttempts, 1);
+    // Exactly one attempt against each broken candidate, not one per axis/altitude variant: a
+    // 522 means that candidate's path is unreachable, so retrying other shapes against it is
+    // pointless.
+    assert.equal(nonNrtAttempts, 2);
   } finally {
     globalThis.fetch = originalFetch;
   }

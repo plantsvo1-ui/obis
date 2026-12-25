@@ -12,8 +12,22 @@ export const DEFAULT_SST_DATASET = 'jplMURSST41';
 // before giving up. "Science quality" is listed first because it has been reliably available
 // for longer stretches; if BOTH ever 404 at once, check coastwatch.pfeg.noaa.gov's own dataset
 // list for a replacement chlorophyll dataset ID and set VITE_ERDDAP_CHL_DATASET.
-export const DEFAULT_CHL_DATASET = 'nesdisVHNnoaaSNPPnoaa20chlaGapfilledDaily';
+// NASA/NOAA permanently decommissioned the Suomi-NPP (S-NPP) satellite on 2026-11-02 (official
+// NOAA notice: nesdis.noaa.gov administrative update, "Cessation of Suomi National
+// Polar-orbiting Partnership (S-NPP) data ... November 02, 2026"). Both
+// "nesdisVHNnoaaSNPPnoaa20...chlaGapfilledDaily" datasets are MERGED S-NPP + NOAA-20 products,
+// so losing S-NPP has left that whole product family's processing pipeline unstable (observed:
+// stale time_coverage_end, HTTP 404 "Currently unknown datasetID", and Cloudflare 522 origin
+// timeouts on both the science-quality and NRT variants, on different days). It is not safe to
+// assume NOAA will fully stabilize this particular merged pipeline soon.
+// 'nesdisVHNnoaa20chlaDaily' is NOAA's NOAA-20-only VIIRS chlorophyll product (not gap-filled,
+// so real cloud gaps rather than statistically reconstructed values, but not entangled with the
+// retired satellite), finer native resolution (~4km) and still being actively produced as of
+// this writing — tried first for that reason. The gap-filled S-NPP+NOAA-20 datasets are kept as
+// later fallbacks since they may still work intermittently and offer gap-filling where valid.
+export const DEFAULT_CHL_DATASET = 'nesdisVHNnoaa20chlaDaily';
 export const FALLBACK_CHL_DATASETS = [
+  'nesdisVHNnoaa20chlaDaily',
   'nesdisVHNnoaaSNPPnoaa20chlaGapfilledDaily',
   'nesdisVHNnoaaSNPPnoaa20NRTchlaGapfilledDaily',
 ];
