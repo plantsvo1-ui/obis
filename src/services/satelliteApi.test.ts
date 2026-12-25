@@ -167,6 +167,49 @@ test('fetchSatelliteBundle falls back to the NRT chlorophyll dataset when the sc
   }
 });
 
+test('fetchSatelliteBundle moves on to the NRT dataset when the first one returns a Cloudflare 522 (origin timeout), not just 400/404', async () => {
+  const goodTable = {
+    table: {
+      columnNames: ['time', 'latitude', 'longitude', 'chlor_a'],
+      rows: [
+        ['2026-12-20T09:00:00Z', 10, 108, 0.3],
+        ['2026-12-20T09:00:00Z', 10.05, 108.05, 0.3],
+      ],
+    },
+  };
+  const sstTable = {
+    table: {
+      columnNames: ['time', 'latitude', 'longitude', 'analysed_sst'],
+      rows: [
+        ['2026-12-20T09:00:00Z', 10, 108, 28.1],
+        ['2026-12-20T09:00:00Z', 10.05, 108.05, 28.1],
+      ],
+    },
+  };
+
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes('jplMURSST41')) return new Response(JSON.stringify(sstTable), {status: 200});
+    // The configured (science-quality) dataset times out upstream on every axis/altitude variant
+    // Cloudflare's proxy tries for it, exactly as observed against the real worker.
+    if (url.includes('nesdisVHNnoaaSNPPnoaa20chlaGapfilledDaily')) {
+      return new Response('error code: 522', {status: 522});
+    }
+    // The NRT sibling responds fine.
+    return new Response(JSON.stringify(goodTable), {status: 200});
+  }) as typeof fetch;
+
+  try {
+    const bundle = await fetchSatelliteBundle({DEV: true});
+    assert.equal(bundle.status, 'ready');
+    assert.ok(bundle.chlorophyll);
+    assert.equal(bundle.chlorophyll?.datasetId, 'nesdisVHNnoaaSNPPnoaa20NRTchlaGapfilledDaily');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('isLikelyCorsError detects browser fetch TypeErrors', () => {
   assert.equal(isLikelyCorsError(new TypeError('Failed to fetch')), true);
   assert.equal(isLikelyCorsError(new Error('HTTP 500')), false);

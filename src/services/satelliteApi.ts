@@ -147,9 +147,15 @@ async function fetchSatelliteChlorophyll(baseUrl: string, datasetId: string): Pr
         return parseErddapGridJson(payload, 'chlorophyll', candidateId, ['chlor_a', 'chlorophyll'], 'mg/m³');
       } catch (err) {
         lastErr = err;
-        // Only an ERDDAP query-shape/unknown-dataset error (400/404) justifies trying the next
-        // variant or dataset; a network/CORS/timeout error would fail identically for all of them.
-        if (!(err instanceof Error && /HTTP 40[04]/.test(err.message))) throw err;
+        // Any ERDDAP-labelled HTTP error justifies trying the next variant or dataset — not just
+        // 400/404 (query-shape/unknown-dataset). In practice NOAA's chlorophyll griddap endpoint
+        // has been observed to time out upstream of Cloudflare, which Cloudflare reports back as
+        // its own HTTP 522 ("connection timed out") rather than an ERDDAP error; since that is
+        // specific to one dataset/moment, not to this app's query shape, the other dataset ID or
+        // axis variant can still succeed and is worth trying. Only a genuine browser-level
+        // network/CORS failure (no HTTP response at all, e.g. a TypeError) is NOT retried here,
+        // since that would fail identically for every remaining variant.
+        if (!(err instanceof Error && /^ERDDAP HTTP \d+$/.test(err.message))) throw err;
       }
     }
   }
