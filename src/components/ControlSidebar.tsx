@@ -1,4 +1,5 @@
 import {RefreshCw, Satellite, SlidersHorizontal, X} from 'lucide-react';
+import {getMoonFishingNoteVi, getMoonPhaseInfo} from '../lib/moonPhase';
 import {SPECIES_LIST, SPECIES_PROFILES} from '../lib/regions';
 import type {LayerVisibility, SatelliteBundle, SpeciesId} from '../types/ocean';
 
@@ -66,6 +67,18 @@ export function ControlSidebar({
 }: ControlSidebarProps) {
   const activeProfile = SPECIES_PROFILES[species];
   const currentTimeLabel = times[timeIndex] ? formatForecastTime(times[timeIndex]) : 'Đang tải…';
+
+  // Moon phase for the currently selected forecast time slot. Purely informational: displayed
+  // separately from the PFZ score, never mixed into it (see pfzEngine.ts's "no additive
+  // bonuses" scoring philosophy). times[i] may be a 16-char "YYYY-MM-DDTHH:mm" local string
+  // without seconds/offset, same as formatForecastTime above, so it is normalized the same way.
+  const activeTimeIso = times[timeIndex];
+  const activeDate = activeTimeIso
+    ? new Date(activeTimeIso.length === 16 ? `${activeTimeIso}:00` : activeTimeIso)
+    : null;
+  const moonPhase =
+    activeDate && !Number.isNaN(activeDate.getTime()) ? getMoonPhaseInfo(activeDate) : null;
+  const moonFishingNote = moonPhase ? getMoonFishingNoteVi(moonPhase, species) : '';
 
   const layerItems: {key: keyof LayerVisibility; label: string; hint: string; disabled?: boolean}[] = [
     {key: 'pfzGrid', label: 'Lưới điểm PFZ', hint: '0,5° × 0,5°'},
@@ -204,6 +217,26 @@ export function ControlSidebar({
             <span>+72 giờ</span>
           </div>
         </section>
+
+        {/* Moon phase (informational only — not mixed into the PFZ score) */}
+        {moonPhase && (
+          <section className="pt-4 border-t border-slate-100">
+            <div className="flex items-start gap-2.5 rounded-lg bg-slate-50 px-3 py-2.5">
+              <span className="text-xl leading-none" aria-hidden="true">
+                {moonPhase.icon}
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-slate-700">{moonPhase.phaseLabelVi}</span>
+                  <span className="font-mono tabular-nums text-slate-500">
+                    {Math.round(moonPhase.illumination * 100)}%
+                  </span>
+                </div>
+                <p className="mt-1 text-[11px] leading-snug text-slate-500">{moonFishingNote}</p>
+              </div>
+            </div>
+          </section>
+        )}
 
         {/* Min score filter */}
         <section className="pt-4 border-t border-slate-100">
